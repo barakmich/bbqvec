@@ -35,7 +35,20 @@ func (rs *ResultSet) Len() int {
 	return len(rs.sims)
 }
 
+// ComputeRecall returns the fraction of the baseline's top-`at` IDs
+// that appear in this result set's top-`at` IDs.
+//
+// Recall@K = |Returned ∩ True Top-K| / K
 func (rs *ResultSet) ComputeRecall(baseline *ResultSet, at int) float64 {
+	if at > rs.valid {
+		at = rs.valid
+	}
+	if at > baseline.valid {
+		at = baseline.valid
+	}
+	if at == 0 {
+		return 0
+	}
 	found := 0
 	for _, v := range baseline.ids[:at] {
 		for _, w := range rs.ids[:at] {
@@ -45,6 +58,45 @@ func (rs *ResultSet) ComputeRecall(baseline *ResultSet, at int) float64 {
 		}
 	}
 	return float64(found) / float64(at)
+}
+
+// ComputePrecision returns the fraction of this result set's top-`at` IDs
+// that appear in the baseline (ground truth).
+//
+// Precision@K = |Returned ∩ GroundTruth| / K
+//
+// The baseline should be the ground-truth result set, typically larger than
+// `at`. For example, if baseline is top-100 and at=10, precision@10 answers:
+// "of my 10 results, how many are in the true top-100?"
+func (rs *ResultSet) ComputePrecision(baseline *ResultSet, at int) float64 {
+	if at > rs.valid {
+		at = rs.valid
+	}
+	if at == 0 {
+		return 0
+	}
+	// Build a set of ALL baseline IDs for O(1) lookup.
+	// Precision checks against the full ground truth, not just top-`at`.
+	baselineSet := make(map[ID]struct{}, baseline.valid)
+	for _, v := range baseline.ids[:baseline.valid] {
+		baselineSet[v] = struct{}{}
+	}
+	found := 0
+	for _, w := range rs.ids[:at] {
+		if _, ok := baselineSet[w]; ok {
+			found += 1
+		}
+	}
+	return float64(found) / float64(at)
+}
+
+// PrecisionRecall returns both precision and recall at the given K.
+//
+// The baseline should be the ground-truth result set (typically from a
+// full table scan). It can be larger than `at` to test precision when
+// the true neighborhood is broader than the returned K.
+func (rs *ResultSet) PrecisionRecall(baseline *ResultSet, at int) (precision, recall float64) {
+	return rs.ComputePrecision(baseline, at), rs.ComputeRecall(baseline, at)
 }
 
 func (rs *ResultSet) String() string {
