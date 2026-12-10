@@ -1,0 +1,113 @@
+package bbq
+
+import (
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/viterin/vek/vek32"
+)
+
+func assertOrthonormalBasis(t *testing.T, label string, b Basis) {
+	t.Helper()
+	d := len(b)
+	const (
+		maxNormTol    = 1e-5
+		maxOffDiagTol = 1e-5
+	)
+
+	var maxNormErr, maxOffDiag float64
+	for i := 0; i < d; i++ {
+		if len(b[i]) != d {
+			t.Fatalf("%s: vector %d has length %d, want %d", label, i, len(b[i]), d)
+		}
+		for k, x := range b[i] {
+			if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
+				t.Fatalf("%s: vector %d[%d] is non-finite (%v)", label, i, k, x)
+			}
+		}
+
+		norm := float64(vek32.Norm(b[i]))
+		if err := math.Abs(norm - 1.0); err > maxNormErr {
+			maxNormErr = err
+		}
+
+		// Verify both per-pair orthogonality and Gershgorin strict diagonal
+		// dominance on the Gram matrix G = B*B^T, which guarantees full rank d
+		// (exact linear independence).
+		var diag, offSum float64
+		for j := 0; j < d; j++ {
+			dot := float64(vek32.Dot(b[i], b[j]))
+			if i == j {
+				diag = dot
+			} else {
+				a := math.Abs(dot)
+				offSum += a
+				if a > maxOffDiag {
+					maxOffDiag = a
+				}
+			}
+		}
+		if offSum >= diag {
+			t.Fatalf("%s: Gram row %d failed Gershgorin dominance: off-diagonal sum %g >= diag %g", label, i, offSum, diag)
+		}
+	}
+
+	if maxNormErr > maxNormTol {
+		t.Errorf("%s: max |norm - 1| = %g, want <= %g", label, maxNormErr, maxNormTol)
+	}
+	if maxOffDiag > maxOffDiagTol {
+		t.Errorf("%s: max |dot(b_i, b_j)| = %g, want <= %g", label, maxOffDiag, maxOffDiagTol)
+	}
+}
+
+func TestMakeBasisOrthonormalityAndIncoherence(t *testing.T) {
+	cases := []struct {
+		dim             int
+		nBasis          int
+		maxCoherenceCap float64 // well above E[max|dot|] ~ sqrt(2*ln(d^2)/d), far below 1.0 (aligned/duplicate)
+	}{
+		{dim: 16, nBasis: 8, maxCoherenceCap: 0.99},
+		{dim: 64, nBasis: 10, maxCoherenceCap: 0.85},
+		{dim: 128, nBasis: 10, maxCoherenceCap: 0.70},
+		{dim: 256, nBasis: 8, maxCoherenceCap: 0.55},
+	}
+
+	for _, tc := range cases {
+		t.Run(fmt.Sprintf("dim%d_bases%d", tc.dim, tc.nBasis), func(t *testing.T) {
+			store, err := NewVectorStore(NewMemoryBackend(tc.dim), tc.nBasis)
+			if err != nil {
+				t.Fatalf("NewVectorStore: %v", err)
+			}
+			if len(store.bases) != tc.nBasis {
+				t.Fatalf("len(bases) = %d, want %d", len(store.bases), tc.nBasis)
+			}
+
+			for n, b := range store.bases {
+				assertOrthonormalBasis(t, fmt.Sprintf("basis[%d]", n), b)
+			}
+
+			// Verify pairs of bases are rotationally distinct (incoherent), not
+			// duplicated or axis-aligned.
+			var worstCoherence float64
+			for a := 0; a < len(store.bases); a++ {
+				for b := a + 1; b < len(store.bases); b++ {
+					var pairMax float64
+					for i := 0; i < tc.dim; i++ {
+						for j := 0; j < tc.dim; j++ {
+							if d := math.Abs(float64(vek32.Dot(store.bases[a][i], store.bases[b][j]))); d > pairMax {
+								pairMax = d
+							}
+						}
+					}
+					if pairMax > worstCoherence {
+						worstCoherence = pairMax
+					}
+				}
+			}
+			if worstCoherence >= tc.maxCoherenceCap {
+				t.Errorf("cross-basis max coherence = %.4f, want < %.2f", worstCoherence, tc.maxCoherenceCap)
+			}
+		})
+	}
+}
