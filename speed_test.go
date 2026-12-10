@@ -105,3 +105,27 @@ func benchQuality(b *testing.B, searchk, spill int, store *VectorStore, vecs []V
 		b.ReportMetric(total/float64(b.N), fmt.Sprintf("recall@%02d", ats[i]))
 	}
 }
+
+func BenchmarkMakeBasis(b *testing.B) {
+	cases := []struct {
+		dim    int
+		nBasis int
+	}{
+		{dim: 64, nBasis: 10},
+		{dim: 128, nBasis: 10},
+		{dim: 128, nBasis: 20},
+		{dim: 256, nBasis: 10},
+		{dim: 384, nBasis: 10},
+	}
+
+	for _, tc := range cases {
+		b.Run(fmt.Sprintf("dim%d_bases%d", tc.dim, tc.nBasis), func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				be := NewMemoryBackend(tc.dim)
+				if _, err := NewVectorStore(be, tc.nBasis); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
