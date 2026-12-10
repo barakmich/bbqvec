@@ -3,6 +3,7 @@ package bbq
 import (
 	"fmt"
 	"math"
+	"math/rand"
 	"strings"
 	"sync"
 
@@ -237,17 +238,25 @@ func (vs *VectorStore) Sync() error {
 
 func (vs *VectorStore) makeBasis() error {
 	vs.log("Making basis set")
+	var wg sync.WaitGroup
 	for n := 0; n < vs.nbasis; n++ {
-		basis := make(Basis, vs.dimensions)
-		for i := range vs.dimensions {
-			basis[i] = NewRandVector(vs.dimensions, nil)
-		}
-		for range 10 {
-			orthonormalize(basis)
-		}
-		vs.log("Completed basis %d", n)
-		vs.bases[n] = basis
+		seed := rand.Int63()
+		wg.Add(1)
+		go func(n int, seed int64) {
+			defer wg.Done()
+			rng := rand.New(rand.NewSource(seed))
+			basis := make(Basis, vs.dimensions)
+			for i := range vs.dimensions {
+				basis[i] = NewRandVector(vs.dimensions, rng)
+			}
+			for range 10 {
+				orthonormalize(basis)
+			}
+			vs.log("Completed basis %d", n)
+			vs.bases[n] = basis
+		}(n, seed)
 	}
+	wg.Wait()
 	vs.log("Completed basis set generation")
 	return nil
 }
