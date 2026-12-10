@@ -236,8 +236,14 @@ func (vs *VectorStore) Sync() error {
 	return be.Sync()
 }
 
+const (
+	minBasisNorm       = 1e-6
+	maxDegenerateTries = 16
+)
+
 func (vs *VectorStore) makeBasis() error {
 	vs.log("Making basis set")
+	errs := make([]error, vs.nbasis)
 	var wg sync.WaitGroup
 	for n := 0; n < vs.nbasis; n++ {
 		seed := rand.Int63()
@@ -250,31 +256,94 @@ func (vs *VectorStore) makeBasis() error {
 				basis[i] = NewRandVector(vs.dimensions, rng)
 			}
 			for range 10 {
-				orthonormalize(basis)
+				if err := orthonormalize(basis, rng); err != nil {
+					errs[n] = err
+					return
+				}
 			}
 			vs.log("Completed basis %d", n)
 			vs.bases[n] = basis
 		}(n, seed)
 	}
 	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
 	vs.log("Completed basis set generation")
 	return nil
 }
 
 // Use Modified Gram-Schmidt (https://en.wikipedia.org/wiki/Gram%E2%80%93Schmidt_process)
-// to turn our random vectors into an orthonormal basis.
-func orthonormalize(basis Basis) {
-	buf := make([]float32, len(basis[0]))
+// to turn our random vectors into an orthonormal basis. If any residual collapses
+// near zero (collinear, duplicate, or zero input), that vector is redrawn from
+// rng and orthogonalized against all preceding basis vectors instead of dividing
+// by zero.
+func orthonormalize(basis Basis, rng *rand.Rand) error {
+	if len(basis) == 0 {
+		return nil
+	}
+	dim := len(basis[0])
+	buf := make([]float32, dim)
+
+	if norm := vek32.Norm(basis[0]); !isUsableNorm(norm) {
+		basis[0] = NewRandVector(dim, rng)
+	} else {
+		vek32.DivNumber_Inplace(basis[0], norm)
+	}
+
 	cur := basis[0]
 	for i := 1; i < len(basis); i++ {
 		for j := i; j < len(basis); j++ {
 			dot := vek32.Dot(basis[j], cur)
 			vek32.MulNumber_Into(buf, cur, dot)
 			vek32.Sub_Inplace(basis[j], buf)
-			basis[j].Normalize()
+			norm := vek32.Norm(basis[j])
+			if !isUsableNorm(norm) {
+				if err := replaceDegenerate(basis, i, j, buf, rng); err != nil {
+					return err
+				}
+				continue
+			}
+			vek32.DivNumber_Inplace(basis[j], norm)
 		}
 		cur = basis[i]
 	}
+	return nil
+}
+
+// replaceDegenerate draws a replacement for basis[j] that is orthogonal to
+// basis[0..upto-1] and unit-length.
+func replaceDegenerate(basis Basis, upto, j int, buf []float32, rng *rand.Rand) error {
+	dim := len(basis[0])
+	for range maxDegenerateTries {
+		cand := NewRandVector(dim, rng)
+		ok := true
+		for range 2 {
+			for k := 0; k < upto; k++ {
+				dot := vek32.Dot(cand, basis[k])
+				vek32.MulNumber_Into(buf, basis[k], dot)
+				vek32.Sub_Inplace(cand, buf)
+			}
+			norm := vek32.Norm(cand)
+			if !isUsableNorm(norm) {
+				ok = false
+				break
+			}
+			vek32.DivNumber_Inplace(cand, norm)
+		}
+		if ok {
+			basis[j] = cand
+			return nil
+		}
+	}
+	return fmt.Errorf("bbq: failed to replace degenerate basis vector %d after %d attempts", j, maxDegenerateTries)
+}
+
+func isUsableNorm(norm float32) bool {
+	f := float64(norm)
+	return !math.IsNaN(f) && !math.IsInf(f, 0) && norm >= minBasisNorm
 }
 
 func debugPrintBasis(basis Basis) {

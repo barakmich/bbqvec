@@ -33,16 +33,20 @@ func (v Vector) CosineSimilarity(other Vector) float32 {
 
 func NewRandVector(dim int, rng *rand.Rand) Vector {
 	out := make([]float32, dim)
-	for i := 0; i < dim; i++ {
-		if rng != nil {
-			out[i] = float32(rng.NormFloat64())
-		} else {
-			out[i] = float32(rand.NormFloat64())
+	for {
+		for i := 0; i < dim; i++ {
+			if rng != nil {
+				out[i] = float32(rng.NormFloat64())
+			} else {
+				out[i] = float32(rand.NormFloat64())
+			}
+		}
+		factor := vek32.Norm(out)
+		if factor > 0 {
+			vek32.DivNumber_Inplace(out, factor)
+			return out
 		}
 	}
-	factor := vek32.Norm(out)
-	vek32.DivNumber_Inplace(out, factor)
-	return out
 }
 
 func NewRandVectorSet(n int, dim int, rng *rand.Rand) []Vector {

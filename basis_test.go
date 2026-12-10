@@ -3,6 +3,7 @@ package bbq
 import (
 	"fmt"
 	"math"
+	"math/rand"
 	"testing"
 
 	"github.com/viterin/vek/vek32"
@@ -110,4 +111,34 @@ func TestMakeBasisOrthonormalityAndIncoherence(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOrthonormalizeRecoversFromDegenerateInputs(t *testing.T) {
+	const dim = 32
+	rng := rand.New(rand.NewSource(7))
+	basis := make(Basis, dim)
+	for i := range dim {
+		basis[i] = NewRandVector(dim, rng)
+	}
+
+	// Inject degenerate rows: zero vector at index 0 and mid-basis, exact
+	// duplicate, anti-parallel copy, and an exact linear combination.
+	basis[0] = make(Vector, dim)
+	basis[2] = basis[1].Clone()
+	basis[3] = basis[1].Clone()
+	for k := range dim {
+		basis[3][k] = -basis[3][k]
+	}
+	basis[5] = make(Vector, dim)
+	for k := range dim {
+		basis[6][k] = 2*basis[1][k] - 3*basis[4][k]
+	}
+
+	for range 2 {
+		if err := orthonormalize(basis, rng); err != nil {
+			t.Fatalf("orthonormalize: %v", err)
+		}
+	}
+
+	assertOrthonormalBasis(t, "recovered", basis)
 }
