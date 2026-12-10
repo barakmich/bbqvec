@@ -107,18 +107,25 @@ func (vs *VectorStore) AddVectorsWithOffset(offset ID, vecs []Vector) error {
 		if vs.backend.Exists(id) {
 			vs.removeFromBitmaps(id)
 		}
-		vs.backend.PutVector(id, v)
+		if err := vs.backend.PutVector(id, v); err != nil {
+			return err
+		}
 	}
 	return vs.addToBitmaps(ids, vecs)
 }
 
 func (vs *VectorStore) AddVectorsWithIDs(ids []ID, vecs []Vector) error {
+	if len(ids) != len(vecs) {
+		return fmt.Errorf("bbq: mismatched ids (%d) and vectors (%d)", len(ids), len(vecs))
+	}
 	for i, v := range vecs {
 		id := ids[i]
 		if vs.backend.Exists(id) {
 			vs.removeFromBitmaps(id)
 		}
-		vs.backend.PutVector(id, v)
+		if err := vs.backend.PutVector(id, v); err != nil {
+			return err
+		}
 	}
 	return vs.addToBitmaps(ids, vecs)
 }
@@ -134,6 +141,12 @@ func (vs *VectorStore) DeleteVector(id ID) error {
 }
 
 func (vs *VectorStore) FindNearest(vector Vector, k int, searchk int, spill int) (*ResultSet, error) {
+	if len(vector) != vs.dimensions {
+		return nil, fmt.Errorf("bbq: query vector dimension %d doesn't match %d", len(vector), vs.dimensions)
+	}
+	if k <= 0 {
+		return NewResultSet(0), nil
+	}
 	if spill < 0 {
 		spill = 0
 	} else if spill >= vs.dimensions {
@@ -157,9 +170,11 @@ func (vs *VectorStore) findNearestInternal(vector Vector, k int, searchk int, sp
 		counts.Or(spillClone)
 	}
 	elems := counts.TopK(searchk)
-	//vs.log("Actual searchK is: %s", counts.String())
 	// Rerank within the reduced set
 	rs := NewResultSet(k)
+	if elems == nil {
+		return rs, nil
+	}
 	var err error
 
 	elems.Iterate(func(x uint32) bool {

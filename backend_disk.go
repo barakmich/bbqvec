@@ -158,6 +158,9 @@ func (d *DiskBackend[V]) saveMetadata() error {
 }
 
 func (d *DiskBackend[V]) PutVector(id ID, v Vector) error {
+	if len(v) != d.metadata.Dimensions {
+		return fmt.Errorf("DiskBackend: vector dimension %d doesn't match %d", len(v), d.metadata.Dimensions)
+	}
 	var err error
 	key := int(id) / d.metadata.VecsPerFile
 	off := int(id) % d.metadata.VecsPerFile

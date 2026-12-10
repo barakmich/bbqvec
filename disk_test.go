@@ -236,3 +236,47 @@ func TestDeleteVectorDiskAndReopen(t *testing.T) {
 		t.Fatalf("surviving ID 2 not top hit after reopen: %v", hits)
 	}
 }
+
+func TestInputValidationAndEdgeCases(t *testing.T) {
+	const dims = 8
+	be, err := NewDiskBackend(t.TempDir(), dims, NoQuantization{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewVectorStore(be, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	// Empty store search returns zero hits without panicking.
+	rs, err := store.FindNearest(NewRandVector(dims, nil), 5, 10, 2)
+	if err != nil || len(rs.ToSlice()) != 0 {
+		t.Fatalf("empty search = %v, %v; want 0 hits, nil", rs, err)
+	}
+
+	// k=0 returns zero hits without panicking.
+	v := NewRandVector(dims, nil)
+	if err := store.AddVector(0, v); err != nil {
+		t.Fatal(err)
+	}
+	rs, err = store.FindNearest(v, 0, 10, 2)
+	if err != nil || len(rs.ToSlice()) != 0 {
+		t.Fatalf("k=0 search = %v, %v; want 0 hits, nil", rs, err)
+	}
+
+	// Wrong-dimension PutVector, AddVectorsWithIDs, and FindNearest fail cleanly.
+	wrong := NewRandVector(dims+2, nil)
+	if err := store.AddVector(1, wrong); err == nil {
+		t.Fatal("expected dimension error on AddVector")
+	}
+	if err := store.AddVectorsWithIDs([]ID{1}, []Vector{wrong}); err == nil {
+		t.Fatal("expected dimension error on AddVectorsWithIDs")
+	}
+	if err := store.AddVectorsWithIDs([]ID{1, 2}, []Vector{v}); err == nil {
+		t.Fatal("expected length mismatch error on AddVectorsWithIDs")
+	}
+	if _, err := store.FindNearest(wrong, 5, 10, 2); err == nil {
+		t.Fatal("expected dimension error on FindNearest")
+	}
+}

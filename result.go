@@ -104,6 +104,9 @@ func (rs *ResultSet) String() string {
 }
 
 func (rs *ResultSet) AddResult(id ID, sim float32) bool {
+	if rs.k <= 0 {
+		return false
+	}
 	// Do a quick check...
 	if rs.valid == rs.k {
 		// Bail if the last one beats us
