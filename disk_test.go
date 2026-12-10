@@ -131,3 +131,108 @@ func TestDiskBackendReopenAndSearch(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteVectorMemory(t *testing.T) {
+	const dims = 16
+	vecs := NewRandVectorSet(10, dims, nil)
+	be := NewMemoryBackend(dims)
+	store, err := NewVectorStore(be, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, v := range vecs {
+		if err := store.AddVector(ID(i), v); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := store.DeleteVector(ID(3)); err != nil {
+		t.Fatal(err)
+	}
+	if be.Exists(ID(3)) {
+		t.Fatal("deleted ID still Exists on MemoryBackend")
+	}
+	rs, err := store.FindNearest(vecs[3], 10, 10, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range rs.ToSlice() {
+		if h.ID == ID(3) {
+			t.Fatalf("deleted ID 3 still returned by FindNearest: %v", rs)
+		}
+	}
+
+	// Reusing the freed slot indexes the new vector cleanly.
+	replacement := NewRandVector(dims, nil)
+	if err := store.AddVector(ID(3), replacement); err != nil {
+		t.Fatal(err)
+	}
+	rs, err = store.FindNearest(replacement, 5, 10, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits := rs.ToSlice(); len(hits) == 0 || hits[0].ID != ID(3) {
+		t.Fatalf("reused ID 3 not top hit: %v", hits)
+	}
+}
+
+func TestDeleteVectorDiskAndReopen(t *testing.T) {
+	const dims = 16
+	vecs := NewRandVectorSet(12, dims, nil)
+	dir := t.TempDir()
+
+	be, err := NewDiskBackend(dir, dims, NoQuantization{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewVectorStore(be, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, v := range vecs {
+		if err := store.AddVector(ID(i), v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.DeleteVector(ID(5)); err != nil {
+		t.Fatal(err)
+	}
+	if be.Exists(ID(5)) {
+		t.Fatal("deleted ID still Exists on DiskBackend")
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	be, err = NewDiskBackend(dir, dims, NoQuantization{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err = NewVectorStore(be, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if be.Exists(ID(5)) {
+		t.Fatal("deleted ID reappeared after reopen")
+	}
+	rs, err := store.FindNearest(vecs[5], 12, 20, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range rs.ToSlice() {
+		if h.ID == ID(5) {
+			t.Fatalf("deleted ID 5 returned after reopen: %v", rs)
+		}
+	}
+
+	// Remaining vector is still retrievable.
+	rs, err = store.FindNearest(vecs[2], 5, 20, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits := rs.ToSlice(); len(hits) == 0 || hits[0].ID != ID(2) {
+		t.Fatalf("surviving ID 2 not top hit after reopen: %v", hits)
+	}
+}

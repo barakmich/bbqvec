@@ -14,6 +14,12 @@ type VectorBackend interface {
 	Close() error
 }
 
+// DeletableBackend is an optional capability for backends that can erase a
+// stored vector slot by ID.
+type DeletableBackend interface {
+	DeleteVector(id ID) error
+}
+
 type scannableBackend interface {
 	VectorBackend
 	ForEachVector(func(ID) error) error

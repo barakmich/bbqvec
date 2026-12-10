@@ -81,6 +81,14 @@ func (q *QuantizedMemoryBackend[V, Q]) Exists(id ID) bool {
 	return q.vecs[i] != nil
 }
 
+func (q *QuantizedMemoryBackend[V, Q]) DeleteVector(id ID) error {
+	i := int(id)
+	if i >= 0 && i < len(q.vecs) {
+		q.vecs[i] = nil
+	}
+	return nil
+}
+
 func (q *QuantizedMemoryBackend[V, Q]) GetVector(id ID) (v V, err error) {
 	if int(id) > len(q.vecs)-1 {
 		err = ErrIDNotFound

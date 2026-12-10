@@ -80,6 +80,14 @@ func (mem *MemoryBackend) Exists(id ID) bool {
 	return mem.vecs[i] != nil
 }
 
+func (mem *MemoryBackend) DeleteVector(id ID) error {
+	i := int(id)
+	if i >= 0 && i < len(mem.vecs) {
+		mem.vecs[i] = nil
+	}
+	return nil
+}
+
 func (mem *MemoryBackend) ForEachVector(cb func(ID) error) error {
 	for i, v := range mem.vecs {
 		if v == nil {

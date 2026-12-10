@@ -177,6 +177,19 @@ func (d *DiskBackend[V]) PutVector(id ID, v Vector) error {
 	return d.quantization.Marshal(slice, l)
 }
 
+func (d *DiskBackend[V]) DeleteVector(id ID) error {
+	key := int(id) / d.metadata.VecsPerFile
+	off := int(id) % d.metadata.VecsPerFile
+	page, ok := d.vectorPages[key]
+	if !ok {
+		return nil
+	}
+	size := d.quantization.LowerSize(d.metadata.Dimensions)
+	slice := page[off*size : (off+1)*size]
+	clear(slice)
+	return nil
+}
+
 func (d *DiskBackend[V]) createPage(key int) (mmap.MMap, error) {
 	f, err := os.Create(mkPageFilepath(d.dir, key))
 	if err != nil {

@@ -123,6 +123,16 @@ func (vs *VectorStore) AddVectorsWithIDs(ids []ID, vecs []Vector) error {
 	return vs.addToBitmaps(ids, vecs)
 }
 
+// DeleteVector removes id from the index bitmaps and, if supported by the
+// backend, clears the stored vector slot.
+func (vs *VectorStore) DeleteVector(id ID) error {
+	vs.removeFromBitmaps(id)
+	if del, ok := vs.backend.(DeletableBackend); ok {
+		return del.DeleteVector(id)
+	}
+	return nil
+}
+
 func (vs *VectorStore) FindNearest(vector Vector, k int, searchk int, spill int) (*ResultSet, error) {
 	if spill < 0 {
 		spill = 0
