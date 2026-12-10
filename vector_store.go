@@ -140,7 +140,7 @@ func (vs *VectorStore) findNearestInternal(vector Vector, k int, searchk int, sp
 		spillClone := roaring.New()
 		vs.findIndexesForBasis(vector, basis, buf, maxes)
 		for _, m := range maxes {
-			if v, ok := vs.bms[i][m]; ok {
+			if v, ok := vs.bms[i][m]; ok && v != nil {
 				spillClone.Or(v)
 			}
 		}
@@ -303,6 +303,8 @@ func (vs *VectorStore) loadFromBackend() error {
 	if err != nil {
 		return err
 	}
+	vs.nbasis = len(vs.bases)
+	vs.bms = make([]map[int]*roaring.Bitmap, vs.nbasis)
 	for b := 0; b < vs.nbasis; b++ {
 		dimmap := make(map[int]*roaring.Bitmap)
 		for i := 1; i <= vs.dimensions; i++ {
@@ -310,13 +312,18 @@ func (vs *VectorStore) loadFromBackend() error {
 			if err != nil {
 				return err
 			}
-			dimmap[i] = bm
+			if bm != nil {
+				dimmap[i] = bm
+			}
 			bm, err = be.LoadBitmap(b, -i)
 			if err != nil {
 				return err
 			}
-			dimmap[-i] = bm
+			if bm != nil {
+				dimmap[-i] = bm
+			}
 		}
+		vs.bms[b] = dimmap
 	}
 	return nil
 }

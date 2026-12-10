@@ -107,6 +107,7 @@ func (d *DiskBackend[V]) openFiles() error {
 		return err
 	}
 
+	wantDim := d.metadata.Dimensions
 	f, err := os.Open(filepath.Join(d.dir, "metadata.json"))
 	if err != nil {
 		return err
@@ -115,6 +116,9 @@ func (d *DiskBackend[V]) openFiles() error {
 	err = json.NewDecoder(f).Decode(&d.metadata)
 	if err != nil {
 		return err
+	}
+	if wantDim > 0 && d.metadata.Dimensions != wantDim {
+		return fmt.Errorf("DiskBackend: stored dimensions %d does not match requested %d", d.metadata.Dimensions, wantDim)
 	}
 
 	for _, k := range d.metadata.VecFiles {
@@ -280,14 +284,18 @@ func (d *DiskBackend[V]) LoadBases() ([]Basis, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer f.Close()
 	var out []Basis
 	var basis Basis
 	var vec Vector
 	buf := make([]byte, 4)
 	for {
-		_, err = f.Read(buf)
+		_, err = io.ReadFull(f, buf)
 		if errors.Is(err, io.EOF) {
 			break
+		}
+		if err != nil {
+			return nil, err
 		}
 		entry := math.Float32frombits(binary.LittleEndian.Uint32(buf))
 		vec = append(vec, entry)
@@ -322,6 +330,7 @@ func (d *DiskBackend[V]) LoadBitmap(basis int, index int) (*roaring.Bitmap, erro
 		}
 		return nil, err
 	}
+	defer f.Close()
 	bm := roaring.NewBitmap()
 	_, err = bm.ReadFrom(f)
 	return bm, err
