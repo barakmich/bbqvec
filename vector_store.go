@@ -237,6 +237,13 @@ func (vs *VectorStore) Sync() error {
 }
 
 const (
+	// mgsPasses is the number of Modified Gram-Schmidt sweeps run per basis.
+	// By the Kahan-Parlett ("twice is enough") theorem for iterated MGS, a
+	// second pass restores orthogonality to float32 machine epsilon (~1e-7)
+	// regardless of the initial random matrix's condition number; further passes
+	// sit at the float32 rounding floor.
+	mgsPasses = 2
+
 	minBasisNorm       = 1e-6
 	maxDegenerateTries = 16
 )
@@ -255,7 +262,7 @@ func (vs *VectorStore) makeBasis() error {
 			for i := range vs.dimensions {
 				basis[i] = NewRandVector(vs.dimensions, rng)
 			}
-			for range 10 {
+			for range mgsPasses {
 				if err := orthonormalize(basis, rng); err != nil {
 					errs[n] = err
 					return
