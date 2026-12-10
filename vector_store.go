@@ -244,7 +244,11 @@ const (
 	// sit at the float32 rounding floor.
 	mgsPasses = 2
 
-	minBasisNorm       = 1e-6
+	// minBasisNorm rejects zero, near-zero, and near-collinear residuals before
+	// float32 catastrophic cancellation dominates (below ~sqrt(eps_f32) ≈ 3.45e-4,
+	// half the mantissa bits are lost and pass-1 MGS orthogonality degrades).
+	// Healthy Gaussian draws stay well above 1e-3, so normal runs do zero redraws.
+	minBasisNorm       = 1e-4
 	maxDegenerateTries = 16
 )
 

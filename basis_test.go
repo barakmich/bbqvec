@@ -142,3 +142,60 @@ func TestOrthonormalizeRecoversFromDegenerateInputs(t *testing.T) {
 
 	assertOrthonormalBasis(t, "recovered", basis)
 }
+
+func TestOrthonormalizeNearZeroAndNearCollinear(t *testing.T) {
+	const dim = 64
+	rng := rand.New(rand.NewSource(11))
+
+	// NewRandVector handles dim <= 0 without spinning and produces unit vectors for dim=1.
+	if v := NewRandVector(0, rng); len(v) != 0 {
+		t.Fatalf("NewRandVector(0) len = %d, want 0", len(v))
+	}
+	for range 100 {
+		v := NewRandVector(1, rng)
+		if len(v) != 1 || math.Abs(float64(vek32.Norm(v))-1.0) > 1e-6 {
+			t.Fatalf("NewRandVector(1) = %v, want unit vector", v)
+		}
+	}
+
+	makeOrthogonalUnit := func(ref Vector) Vector {
+		u := NewRandVector(dim, rng)
+		dot := vek32.Dot(u, ref)
+		for k := range dim {
+			u[k] -= dot * ref[k]
+		}
+		u.Normalize()
+		return u
+	}
+
+	for _, eps := range []float32{1e-7, 5e-5, 2e-4} {
+		t.Run(fmt.Sprintf("eps_%g", eps), func(t *testing.T) {
+			basis := make(Basis, dim)
+			for i := range dim {
+				basis[i] = NewRandVector(dim, rng)
+			}
+
+			// Near-zero scaled vector at index 0 and mid-basis.
+			for k := range dim {
+				basis[0][k] *= eps
+				basis[3][k] *= eps
+			}
+
+			// Near-collinear vector: basis[2] = basis[1] + eps * u (u ⊥ basis[1]).
+			// Below minBasisNorm (1e-7, 5e-5) this triggers redraw; just above
+			// (2e-4) it is retained and restored to float32 precision by pass 2.
+			u := makeOrthogonalUnit(basis[1])
+			basis[2] = make(Vector, dim)
+			for k := range dim {
+				basis[2][k] = basis[1][k] + eps*u[k]
+			}
+
+			for range mgsPasses {
+				if err := orthonormalize(basis, rng); err != nil {
+					t.Fatalf("orthonormalize: %v", err)
+				}
+			}
+			assertOrthonormalBasis(t, fmt.Sprintf("eps=%g", eps), basis)
+		})
+	}
+}

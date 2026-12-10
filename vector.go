@@ -32,6 +32,9 @@ func (v Vector) CosineSimilarity(other Vector) float32 {
 }
 
 func NewRandVector(dim int, rng *rand.Rand) Vector {
+	if dim <= 0 {
+		return Vector{}
+	}
 	out := make([]float32, dim)
 	for {
 		for i := 0; i < dim; i++ {
@@ -42,7 +45,7 @@ func NewRandVector(dim int, rng *rand.Rand) Vector {
 			}
 		}
 		factor := vek32.Norm(out)
-		if factor > 0 {
+		if isUsableNorm(factor) {
 			vek32.DivNumber_Inplace(out, factor)
 			return out
 		}
