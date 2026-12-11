@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 
-	"github.com/viterin/vek/vek32"
+	"github.com/barakmich/vek/vek32"
 )
 
 type Quantization[L any] interface {

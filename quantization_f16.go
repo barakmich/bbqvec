@@ -3,7 +3,7 @@ package bbq
 import (
 	"encoding/binary"
 
-	"github.com/viterin/vek/vek32"
+	"github.com/barakmich/vek/vek32"
 	"github.com/x448/float16"
 )
 

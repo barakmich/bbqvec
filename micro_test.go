@@ -6,7 +6,7 @@ import (
 
 	"github.com/RoaringBitmap/roaring"
 	"github.com/kelindar/bitmap"
-	"github.com/viterin/vek/vek32"
+	"github.com/barakmich/vek/vek32"
 )
 
 func BenchmarkMicroDot(b *testing.B) {

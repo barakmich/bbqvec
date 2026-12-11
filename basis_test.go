@@ -6,7 +6,7 @@ import (
 	"math/rand"
 	"testing"
 
-	"github.com/viterin/vek/vek32"
+	"github.com/barakmich/vek/vek32"
 )
 
 func assertOrthonormalBasis(t *testing.T, label string, b Basis) {
