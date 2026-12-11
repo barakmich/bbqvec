@@ -263,7 +263,7 @@ func (vs *VectorStore) makeBasis() error {
 	vs.log("Making basis set")
 	errs := make([]error, vs.nbasis)
 	var wg sync.WaitGroup
-	var logMu sync.Mutex
+	var logMu sync.Mutex // PrintfFunc has no thread-safety contract.
 	for n := 0; n < vs.nbasis; n++ {
 		seed := rand.Int63()
 		wg.Add(1)

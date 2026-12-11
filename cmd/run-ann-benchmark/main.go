@@ -100,17 +100,21 @@ func main() {
 	var wg sync.WaitGroup
 	ch := make(chan pair)
 	for i := 0; i < *parallelism; i++ {
+		wg.Add(1)
 		go func() {
+			defer wg.Done()
 			for p := range ch {
-				res[p.id], err = store.FindNearest(p.vec, *k, *searchK, *spill)
+				r, err := store.FindNearest(p.vec, *k, *searchK, *spill)
+				if err != nil {
+					log.Fatal(err)
+				}
+				res[p.id] = r
 				v := finished.Add(1)
 				if v%1000 == 0 {
 					log.Printf("Search finished %d", v)
 				}
 			}
-			wg.Done()
 		}()
-		wg.Add(1)
 	}
 	start = time.Now()
 	for i, v := range test {

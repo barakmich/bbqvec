@@ -109,6 +109,8 @@ func (rs *ResultSet) AddResult(id ID, sim float32) bool {
 	if rs.k <= 0 {
 		return false
 	}
+	rs.inner.Lock()
+	defer rs.inner.Unlock()
 	// Do a quick check...
 	if rs.valid == rs.k {
 		// Bail if the last one beats us
@@ -117,8 +119,6 @@ func (rs *ResultSet) AddResult(id ID, sim float32) bool {
 			return false
 		}
 	}
-	rs.inner.Lock()
-	defer rs.inner.Unlock()
 	insert := 0
 	found := false
 	for insert != rs.k {

@@ -3,6 +3,7 @@ package bbq
 import (
 	"fmt"
 	"math/rand"
+	"sync"
 	"testing"
 )
 
@@ -333,5 +334,31 @@ func TestResultSetRecallAndPrecision(t *testing.T) {
 	}
 	if r := rs.ComputeRecall(smallGT, 10); r != 1.0 {
 		t.Errorf("3-elem GT, all found: recall@10 = %v, want 1.0", r)
+	}
+}
+
+func TestResultSetConcurrentAddResult(t *testing.T) {
+	const topK = 10
+	rs := NewResultSet(topK)
+	var wg sync.WaitGroup
+	for g := range 4 {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := range 200 {
+				rs.AddResult(ID(g*1000+i), float32(i)/200.0)
+			}
+		}(g)
+	}
+	wg.Wait()
+
+	hits := rs.ToSlice()
+	if len(hits) != topK {
+		t.Fatalf("len(hits) = %d, want %d", len(hits), topK)
+	}
+	for i := 1; i < len(hits); i++ {
+		if hits[i-1].Similarity < hits[i].Similarity {
+			t.Fatalf("hits not sorted descending at %d: %v", i, hits)
+		}
 	}
 }
