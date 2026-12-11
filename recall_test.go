@@ -362,3 +362,80 @@ func TestResultSetConcurrentAddResult(t *testing.T) {
 		}
 	}
 }
+
+func TestResultSetAddResultOrderingAndDuplicates(t *testing.T) {
+	// Regression test: inserting strictly ascending similarities into a
+	// partially filled ResultSet previously failed to increment valid.
+	rs := NewResultSet(5)
+	for i := 0; i < 5; i++ {
+		if !rs.AddResult(ID(i), float32(i)*0.1) {
+			t.Fatalf("AddResult(%d) returned false", i)
+		}
+	}
+	hits := rs.ToSlice()
+	if len(hits) != 5 {
+		t.Fatalf("ascending fill: len(hits) = %d, want 5 (%v)", len(hits), hits)
+	}
+	for i, wantID := range []ID{4, 3, 2, 1, 0} {
+		if hits[i].ID != wantID {
+			t.Fatalf("ascending fill: hits[%d].ID = %d, want %d (%v)", i, hits[i].ID, wantID, hits)
+		}
+	}
+
+	// Continue inserting higher similarities past capacity; top-5 should evict lower ones.
+	for i := 5; i < 12; i++ {
+		if !rs.AddResult(ID(i), float32(i)*0.1) {
+			t.Fatalf("AddResult(%d) returned false", i)
+		}
+	}
+	hits = rs.ToSlice()
+	if len(hits) != 5 {
+		t.Fatalf("ascending overflow: len(hits) = %d, want 5", len(hits))
+	}
+	for i, wantID := range []ID{11, 10, 9, 8, 7} {
+		if hits[i].ID != wantID {
+			t.Fatalf("ascending overflow: hits[%d].ID = %d, want %d (%v)", i, hits[i].ID, wantID, hits)
+		}
+	}
+
+	// Duplicate ID with a higher similarity must not create a second entry.
+	if !rs.AddResult(ID(7), 99.0) {
+		t.Fatalf("duplicate AddResult(7) returned false")
+	}
+	seen := make(map[ID]int)
+	for _, h := range rs.ToSlice() {
+		seen[h.ID]++
+		if seen[h.ID] > 1 {
+			t.Fatalf("duplicate ID %d in %v", h.ID, rs.ToSlice())
+		}
+	}
+
+	// Negative similarities (valid for cosine similarity) and descending/mixed inserts.
+	neg := NewResultSet(3)
+	neg.AddResult(1, -0.5)
+	neg.AddResult(2, -0.2)
+	neg.AddResult(3, -0.8)
+	neg.AddResult(4, -0.3)
+	negHits := neg.ToSlice()
+	if len(negHits) != 3 {
+		t.Fatalf("negative sims: len(hits) = %d, want 3", len(negHits))
+	}
+	for i, wantID := range []ID{2, 4, 1} {
+		if negHits[i].ID != wantID {
+			t.Fatalf("negative sims: hits[%d].ID = %d, want %d (%v)", i, negHits[i].ID, wantID, negHits)
+		}
+	}
+
+	// k=1 and k=0 edge cases.
+	one := NewResultSet(1)
+	if !one.AddResult(1, 0.2) || !one.AddResult(2, 0.9) || one.AddResult(3, 0.5) {
+		t.Fatalf("k=1 unexpected return values: %v", one.ToSlice())
+	}
+	if len(one.ToSlice()) != 1 || one.ToSlice()[0].ID != 2 {
+		t.Fatalf("k=1 hits = %v, want [(2 0.9000)]", one.ToSlice())
+	}
+	zero := NewResultSet(0)
+	if zero.AddResult(1, 1.0) || len(zero.ToSlice()) != 0 {
+		t.Fatalf("k=0 should reject all inserts")
+	}
+}

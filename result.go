@@ -111,38 +111,27 @@ func (rs *ResultSet) AddResult(id ID, sim float32) bool {
 	}
 	rs.inner.Lock()
 	defer rs.inner.Unlock()
-	// Do a quick check...
-	if rs.valid == rs.k {
-		// Bail if the last one beats us
-		last := rs.sims[len(rs.sims)-1]
-		if last > sim {
-			return false
-		}
-	}
-	insert := 0
-	found := false
-	for insert != rs.k {
-		// If we're building it out, then the new insertion point is at the end.
-		if rs.valid <= insert {
-			rs.valid += 1
-			found = true
-			break
-		}
-		if rs.ids[insert] == id {
-			return true
-		}
-		if rs.sims[insert] < sim {
-			found = true
-			break
-		}
-		insert++
-	}
-	if !found {
+	if rs.valid == rs.k && rs.sims[rs.k-1] > sim {
 		return false
 	}
-	copy(rs.sims[insert+1:], rs.sims[insert:])
+	insert := rs.valid
+	for i := 0; i < rs.valid; i++ {
+		if rs.ids[i] == id {
+			return true
+		}
+		if insert == rs.valid && rs.sims[i] < sim {
+			insert = i
+		}
+	}
+	if insert == rs.k {
+		return false
+	}
+	if rs.valid < rs.k {
+		rs.valid++
+	}
+	copy(rs.sims[insert+1:rs.valid], rs.sims[insert:rs.valid-1])
 	rs.sims[insert] = sim
-	copy(rs.ids[insert+1:], rs.ids[insert:])
+	copy(rs.ids[insert+1:rs.valid], rs.ids[insert:rs.valid-1])
 	rs.ids[insert] = id
 	return true
 }
