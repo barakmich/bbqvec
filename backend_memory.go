@@ -14,6 +14,7 @@ type MemoryBackend struct {
 
 var _ scannableBackend = &MemoryBackend{}
 var _ VectorGetter[Vector] = &MemoryBackend{}
+var _ DeletableBackend = &MemoryBackend{}
 
 func NewMemoryBackend(dimensions int) *MemoryBackend {
 	return &MemoryBackend{

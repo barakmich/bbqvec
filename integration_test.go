@@ -5,33 +5,47 @@ import (
 )
 
 func TestBasic(t *testing.T) {
-	dim := 256
-	nBasis := 20
-	k := 20
-	searchk := 200
+	const (
+		dim     = 64
+		nBasis  = 10
+		nVecs   = 1000
+		k       = 20
+		searchk = 200
+	)
 
-	vecs := NewRandVectorSet(100000, dim, nil)
+	vecs := NewRandVectorSet(nVecs, dim, nil)
 
 	be := NewMemoryBackend(dim)
 	store, err := NewVectorStore(be, nBasis, WithPrespill(2))
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	for i, v := range vecs {
-		store.AddVector(ID(i), v)
+	if err := store.AddVectorsWithOffset(0, vecs); err != nil {
+		t.Fatal(err)
 	}
 
 	store.SetLogger(t.Logf)
+
+	// Exact stored vector must be recovered as top hit.
+	selfNearest, err := store.FindNearest(vecs[0], k, searchk, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits := selfNearest.ToSlice(); len(hits) == 0 || hits[0].ID != 0 {
+		t.Fatalf("self-query top hit = %v, want ID 0", hits)
+	}
 
 	target := NewRandVector(dim, nil)
 	indexNearest, err := store.FindNearest(target, k, searchk, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Log(indexNearest)
 	ftsNearest, err := FullTableScanSearch(be, target, k)
-	t.Log(ftsNearest)
+	if err != nil {
+		t.Fatal(err)
+	}
 	recall := indexNearest.ComputeRecall(ftsNearest, k)
-	t.Log("Recall: ", recall)
+	if recall <= 0 {
+		t.Fatalf("expected positive recall against full scan, got %v", recall)
+	}
 }

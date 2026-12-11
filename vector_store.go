@@ -90,29 +90,25 @@ func (vs *VectorStore) log(s string, a ...any) {
 }
 
 func (vs *VectorStore) AddVector(id ID, v Vector) error {
-	if vs.backend.Exists(id) {
-		vs.removeFromBitmaps(id)
+	if len(v) != vs.dimensions {
+		return fmt.Errorf("bbq: vector dimension %d doesn't match %d", len(v), vs.dimensions)
 	}
-	err := vs.backend.PutVector(id, v)
-	if err != nil {
+	existed := vs.backend.Exists(id)
+	if err := vs.backend.PutVector(id, v); err != nil {
 		return err
+	}
+	if existed {
+		vs.removeFromBitmaps(id)
 	}
 	return vs.addToBitmaps([]ID{id}, []Vector{v})
 }
 
 func (vs *VectorStore) AddVectorsWithOffset(offset ID, vecs []Vector) error {
 	ids := make([]ID, len(vecs))
-	for i, v := range vecs {
-		id := offset + ID(i)
-		ids[i] = id
-		if vs.backend.Exists(id) {
-			vs.removeFromBitmaps(id)
-		}
-		if err := vs.backend.PutVector(id, v); err != nil {
-			return err
-		}
+	for i := range vecs {
+		ids[i] = offset + ID(i)
 	}
-	return vs.addToBitmaps(ids, vecs)
+	return vs.AddVectorsWithIDs(ids, vecs)
 }
 
 func (vs *VectorStore) AddVectorsWithIDs(ids []ID, vecs []Vector) error {
@@ -120,12 +116,24 @@ func (vs *VectorStore) AddVectorsWithIDs(ids []ID, vecs []Vector) error {
 		return fmt.Errorf("bbq: mismatched ids (%d) and vectors (%d)", len(ids), len(vecs))
 	}
 	for i, v := range vecs {
-		id := ids[i]
-		if vs.backend.Exists(id) {
-			vs.removeFromBitmaps(id)
+		if len(v) != vs.dimensions {
+			return fmt.Errorf("bbq: vector %d dimension %d doesn't match %d", i, len(v), vs.dimensions)
 		}
+	}
+	if len(vecs) == 0 {
+		return nil
+	}
+	for i, v := range vecs {
+		id := ids[i]
+		existed := vs.backend.Exists(id)
 		if err := vs.backend.PutVector(id, v); err != nil {
+			if i > 0 {
+				_ = vs.addToBitmaps(ids[:i], vecs[:i])
+			}
 			return err
+		}
+		if existed {
+			vs.removeFromBitmaps(id)
 		}
 	}
 	return vs.addToBitmaps(ids, vecs)
@@ -227,6 +235,9 @@ func (vs *VectorStore) Sync() error {
 	}
 	for b, dimmap := range vs.bms {
 		for i, v := range dimmap {
+			if v == nil {
+				continue
+			}
 			err = be.SaveBitmap(b, i, v)
 			if err != nil {
 				return err
@@ -238,16 +249,12 @@ func (vs *VectorStore) Sync() error {
 
 const (
 	// mgsPasses is the number of Modified Gram-Schmidt sweeps run per basis.
-	// By the Kahan-Parlett ("twice is enough") theorem for iterated MGS, a
-	// second pass restores orthogonality to float32 machine epsilon (~1e-7)
-	// regardless of the initial random matrix's condition number; further passes
-	// sit at the float32 rounding floor.
+	// For numerically nonsingular inputs, a second sweep restores orthogonality
+	// to the float32 rounding floor (~1e-7).
 	mgsPasses = 2
 
-	// minBasisNorm rejects zero, near-zero, and near-collinear residuals before
-	// float32 catastrophic cancellation dominates (below ~sqrt(eps_f32) ≈ 3.45e-4,
-	// half the mantissa bits are lost and pass-1 MGS orthogonality degrades).
-	// Healthy Gaussian draws stay well above 1e-3, so normal runs do zero redraws.
+	// minBasisNorm rejects zero and near-collinear residuals before float32
+	// cancellation degrades 2-pass MGS orthogonality.
 	minBasisNorm       = 1e-4
 	maxDegenerateTries = 16
 )
@@ -256,6 +263,7 @@ func (vs *VectorStore) makeBasis() error {
 	vs.log("Making basis set")
 	errs := make([]error, vs.nbasis)
 	var wg sync.WaitGroup
+	var logMu sync.Mutex
 	for n := 0; n < vs.nbasis; n++ {
 		seed := rand.Int63()
 		wg.Add(1)
@@ -272,7 +280,9 @@ func (vs *VectorStore) makeBasis() error {
 					return
 				}
 			}
+			logMu.Lock()
 			vs.log("Completed basis %d", n)
+			logMu.Unlock()
 			vs.bases[n] = basis
 		}(n, seed)
 	}
@@ -374,7 +384,9 @@ func (vs *VectorStore) removeFromBitmaps(id ID) {
 			continue
 		}
 		for _, bm := range m {
-			bm.Remove(uint32(id))
+			if bm != nil {
+				bm.Remove(uint32(id))
+			}
 		}
 	}
 }
@@ -394,7 +406,7 @@ func (vs *VectorStore) addToBitmaps(ids []ID, vectors []Vector) error {
 				v := vectors[i]
 				vs.findIndexesForBasis(v, basis, buf, maxes)
 				for _, m := range maxes {
-					if _, ok := vs.bms[n][m]; !ok {
+					if vs.bms[n][m] == nil {
 						vs.bms[n][m] = roaring.NewBitmap()
 					}
 					vs.bms[n][m].Add(uint32(id))

@@ -199,3 +199,20 @@ func TestOrthonormalizeNearZeroAndNearCollinear(t *testing.T) {
 		})
 	}
 }
+
+func TestMakeBasisConcurrentLogger(t *testing.T) {
+	const nBasis = 16
+	var lines []string
+	opt := func(vs *VectorStore) error {
+		vs.SetLogger(func(s string, a ...any) {
+			lines = append(lines, fmt.Sprintf(s, a...))
+		})
+		return nil
+	}
+	if _, err := NewVectorStore(NewMemoryBackend(8), nBasis, opt); err != nil {
+		t.Fatalf("NewVectorStore: %v", err)
+	}
+	if want := nBasis + 2; len(lines) != want {
+		t.Fatalf("logged %d lines, want %d", len(lines), want)
+	}
+}

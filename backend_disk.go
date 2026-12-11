@@ -37,6 +37,7 @@ type diskMetadata struct {
 }
 
 var _ IndexBackend = &DiskBackend[Vector]{}
+var _ DeletableBackend = &DiskBackend[Vector]{}
 
 func NewDiskBackend[V any](directory string, dimensions int, quantization Quantization[V]) (*DiskBackend[V], error) {
 	token := rand.Uint64()
@@ -108,6 +109,7 @@ func (d *DiskBackend[V]) openFiles() error {
 	}
 
 	wantDim := d.metadata.Dimensions
+	wantQuant := d.metadata.Quantization
 	f, err := os.Open(filepath.Join(d.dir, "metadata.json"))
 	if err != nil {
 		return err
@@ -119,6 +121,9 @@ func (d *DiskBackend[V]) openFiles() error {
 	}
 	if wantDim > 0 && d.metadata.Dimensions != wantDim {
 		return fmt.Errorf("DiskBackend: stored dimensions %d does not match requested %d", d.metadata.Dimensions, wantDim)
+	}
+	if d.metadata.Quantization != "" && d.metadata.Quantization != wantQuant {
+		return fmt.Errorf("DiskBackend: stored quantization %q does not match requested %q", d.metadata.Quantization, wantQuant)
 	}
 
 	for _, k := range d.metadata.VecFiles {
@@ -158,6 +163,9 @@ func (d *DiskBackend[V]) saveMetadata() error {
 }
 
 func (d *DiskBackend[V]) PutVector(id ID, v Vector) error {
+	if int(id) < 0 {
+		return fmt.Errorf("DiskBackend: id %d overflows int", id)
+	}
 	if len(v) != d.metadata.Dimensions {
 		return fmt.Errorf("DiskBackend: vector dimension %d doesn't match %d", len(v), d.metadata.Dimensions)
 	}
@@ -181,16 +189,33 @@ func (d *DiskBackend[V]) PutVector(id ID, v Vector) error {
 }
 
 func (d *DiskBackend[V]) DeleteVector(id ID) error {
+	if slice, ok := d.vectorSlice(id); ok {
+		clear(slice)
+	}
+	return nil
+}
+
+func (d *DiskBackend[V]) vectorSlice(id ID) ([]byte, bool) {
+	if int(id) < 0 {
+		return nil, false
+	}
 	key := int(id) / d.metadata.VecsPerFile
 	off := int(id) % d.metadata.VecsPerFile
 	page, ok := d.vectorPages[key]
 	if !ok {
-		return nil
+		return nil, false
 	}
 	size := d.quantization.LowerSize(d.metadata.Dimensions)
-	slice := page[off*size : (off+1)*size]
-	clear(slice)
-	return nil
+	return page[off*size : (off+1)*size], true
+}
+
+func isZeroBytes(b []byte) bool {
+	for _, x := range b {
+		if x != 0x0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (d *DiskBackend[V]) createPage(key int) (mmap.MMap, error) {
@@ -243,32 +268,16 @@ func (d *DiskBackend[V]) Info() BackendInfo {
 }
 
 func (d *DiskBackend[V]) Exists(id ID) bool {
-	key := int(id) / d.metadata.VecsPerFile
-	off := int(id) % d.metadata.VecsPerFile
-	page, ok := d.vectorPages[key]
-	if !ok {
-		return false
-	}
-	size := d.quantization.LowerSize(d.metadata.Dimensions)
-	slice := page[off*size : (off+1)*size]
-	for _, x := range slice {
-		if x != 0x0 {
-			return true
-		}
-	}
-	return false
+	slice, ok := d.vectorSlice(id)
+	return ok && !isZeroBytes(slice)
 }
 
 func (d *DiskBackend[V]) GetVector(id ID) (v V, err error) {
-	key := int(id) / d.metadata.VecsPerFile
-	off := int(id) % d.metadata.VecsPerFile
-	page, ok := d.vectorPages[key]
-	if !ok {
+	slice, ok := d.vectorSlice(id)
+	if !ok || isZeroBytes(slice) {
 		err = ErrIDNotFound
 		return
 	}
-	size := d.quantization.LowerSize(d.metadata.Dimensions)
-	slice := page[off*size : (off+1)*size]
 	return d.quantization.Unmarshal(slice)
 }
 

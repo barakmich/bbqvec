@@ -40,24 +40,23 @@ func (rs *ResultSet) Len() int {
 //
 // Recall@K = |Returned ∩ True Top-K| / K
 func (rs *ResultSet) ComputeRecall(baseline *ResultSet, at int) float64 {
-	if at > rs.valid {
-		at = rs.valid
+	if at <= 0 {
+		return 0
 	}
-	if at > baseline.valid {
-		at = baseline.valid
-	}
-	if at == 0 {
+	kBase := min(at, baseline.valid)
+	kRet := min(at, rs.valid)
+	if kBase == 0 || kRet == 0 {
 		return 0
 	}
 	found := 0
-	for _, v := range baseline.ids[:at] {
-		for _, w := range rs.ids[:at] {
+	for _, v := range baseline.ids[:kBase] {
+		for _, w := range rs.ids[:kRet] {
 			if v == w {
 				found += 1
 			}
 		}
 	}
-	return float64(found) / float64(at)
+	return float64(found) / float64(kBase)
 }
 
 // ComputePrecision returns the fraction of this result set's top-`at` IDs
@@ -69,6 +68,9 @@ func (rs *ResultSet) ComputeRecall(baseline *ResultSet, at int) float64 {
 // `at`. For example, if baseline is top-100 and at=10, precision@10 answers:
 // "of my 10 results, how many are in the true top-100?"
 func (rs *ResultSet) ComputePrecision(baseline *ResultSet, at int) float64 {
+	if at <= 0 {
+		return 0
+	}
 	if at > rs.valid {
 		at = rs.valid
 	}

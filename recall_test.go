@@ -215,17 +215,27 @@ func benchPrecisionRecallWithBackend(b *testing.B, be VectorBackend, dim, nVecto
 		b.Fatal(err)
 	}
 
-	store.AddVectorsWithOffset(0, vecs)
+	if err := store.AddVectorsWithOffset(0, vecs); err != nil {
+		b.Fatal(err)
+	}
 
 	// Compute ground truth via full table scan with a LARGER K than topK.
 	// This ensures precision and recall are independent:
 	//   Precision@K = |my top-K ∩ true top-GT_K| / K
 	//   Recall@K    = |my top-K ∩ true top-K| / K
-	var groundTruth []*ResultSet
-	scannable, ok := be.(scannableBackend)
-	if !ok {
-		b.Fatal("backend not scannable")
+	var scannable scannableBackend
+	if mb, ok := be.(*MemoryBackend); ok {
+		scannable = mb
+	} else {
+		mb := NewMemoryBackend(dim)
+		for i, v := range vecs {
+			if err := mb.PutVector(ID(i), v); err != nil {
+				b.Fatal(err)
+			}
+		}
+		scannable = mb
 	}
+	var groundTruth []*ResultSet
 	for _, v := range testVecs {
 		gt, err := FullTableScanSearch(scannable, v, gtK)
 		if err != nil {
@@ -264,5 +274,64 @@ func benchPrecisionRecallWithBackend(b *testing.B, be VectorBackend, dim, nVecto
 			b.ReportMetric(recalls[i]/float64(b.N), fmt.Sprintf("recall@%02d", at))
 			b.ReportMetric(precisions[i]/float64(b.N), fmt.Sprintf("precision@%02d", at))
 		}
+	}
+}
+
+func TestResultSetRecallAndPrecision(t *testing.T) {
+	gt := NewResultSet(10)
+	for i := ID(0); i < 10; i++ {
+		gt.AddResult(i, float32(10-i))
+	}
+
+	// Non-positive at must return 0 without panicking.
+	rs := NewResultSet(5)
+	for i := ID(0); i < 5; i++ {
+		rs.AddResult(i, float32(5-i))
+	}
+	for _, badAt := range []int{-5, -1, 0} {
+		if r := rs.ComputeRecall(gt, badAt); r != 0 {
+			t.Errorf("ComputeRecall(at=%d) = %v, want 0", badAt, r)
+		}
+		if p := rs.ComputePrecision(gt, badAt); p != 0 {
+			t.Errorf("ComputePrecision(at=%d) = %v, want 0", badAt, p)
+		}
+	}
+
+	// Fewer results than K: Recall@10 must divide by 10 (not rs.valid=5).
+	p, r := rs.PrecisionRecall(gt, 10)
+	if r != 0.5 {
+		t.Errorf("5/10 results: recall@10 = %v, want 0.5", r)
+	}
+	if p != 1.0 {
+		t.Errorf("5/10 results all in GT: precision@10 = %v, want 1.0", p)
+	}
+
+	// Single result matching true #1 must report Recall@10 = 0.1, not 1.0.
+	rs1 := NewResultSet(10)
+	rs1.AddResult(0, 10)
+	if r := rs1.ComputeRecall(gt, 10); r != 0.1 {
+		t.Errorf("1 result (true #1): recall@10 = %v, want 0.1", r)
+	}
+
+	// Single result matching true #2 must also report Recall@10 = 0.1, not 0.0.
+	rs2 := NewResultSet(10)
+	rs2.AddResult(1, 9)
+	if r := rs2.ComputeRecall(gt, 10); r != 0.1 {
+		t.Errorf("1 result (true #2): recall@10 = %v, want 0.1", r)
+	}
+
+	// Empty result set.
+	empty := NewResultSet(5)
+	if p, r := empty.PrecisionRecall(gt, 5); p != 0 || r != 0 {
+		t.Errorf("empty result set: precision=%v recall=%v, want 0, 0", p, r)
+	}
+
+	// Smaller ground truth than at: denominator caps at baseline.valid.
+	smallGT := NewResultSet(3)
+	for i := ID(0); i < 3; i++ {
+		smallGT.AddResult(i, float32(3-i))
+	}
+	if r := rs.ComputeRecall(smallGT, 10); r != 1.0 {
+		t.Errorf("3-elem GT, all found: recall@10 = %v, want 1.0", r)
 	}
 }

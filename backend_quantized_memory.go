@@ -15,6 +15,7 @@ type QuantizedMemoryBackend[V any, Q Quantization[V]] struct {
 
 var _ scannableBackend = &QuantizedMemoryBackend[Vector, NoQuantization]{}
 var _ VectorGetter[Vector] = &QuantizedMemoryBackend[Vector, NoQuantization]{}
+var _ DeletableBackend = &QuantizedMemoryBackend[Vector, NoQuantization]{}
 
 func NewQuantizedMemoryBackend[V any, Q Quantization[V]](dimensions int, quantization Q) *QuantizedMemoryBackend[V, Q] {
 	return &QuantizedMemoryBackend[V, Q]{
