@@ -1,6 +1,6 @@
 [package]
 name = "bbqvec"
-version = "0.0.10"
+version = "0.1.0"
 edition = "2021"
 repository = "https://github.com/barakmich/bbqvec"
 authors = ["Barak Michener <me@barakmich.com>"]
